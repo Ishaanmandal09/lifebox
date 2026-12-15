@@ -13,19 +13,21 @@ function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState(null);
 
+  // Load user items when dashboard opens
   useEffect(() => {
     loadItems();
   }, []);
 
-  // Load items belonging to the logged-in user
   async function loadItems() {
+    setLoading(true);
+
     try {
       const {
         data: { user },
-        error: userError,
+        error: authError,
       } = await supabase.auth.getUser();
 
-      if (userError || !user) {
+      if (authError || !user) {
         navigate("/login");
         return;
       }
@@ -37,23 +39,25 @@ function Dashboard() {
         .order("created_at", { ascending: false });
 
       if (error) {
-        console.error("Error fetching items:", error.message);
-        alert("Failed to load items.");
-      } else {
-        setItems(data || []);
+        console.error("Fetch error:", error.message);
+        alert("Unable to load items: " + error.message);
+        return;
       }
+
+      setItems(data || []);
+
     } catch (error) {
-      console.error("Unexpected error:", error);
+      console.error("Loading error:", error);
       alert("Something went wrong while loading items.");
     } finally {
       setLoading(false);
     }
   }
 
-  // Delete item function
+  // DELETE ITEM FUNCTION
   async function deleteItem(id) {
     const confirmDelete = window.confirm(
-      "Are you sure you want to delete this item? This action cannot be undone."
+      "Are you sure you want to delete this item?"
     );
 
     if (!confirmDelete) return;
@@ -61,48 +65,51 @@ function Dashboard() {
     try {
       setDeletingId(id);
 
-      // Get logged-in user
+      // Verify logged-in user
       const {
         data: { user },
-        error: userError,
+        error: authError,
       } = await supabase.auth.getUser();
 
-      if (userError || !user) {
-        alert("Please login first.");
+      if (authError || !user) {
+        alert("Session expired. Please login again.");
         navigate("/login");
         return;
       }
 
-      // Delete only the selected user's item
+      // Delete selected item from Supabase
       const { data, error } = await supabase
         .from("item")
         .delete()
         .eq("id", id)
         .eq("user_id", user.id)
-        .select();
+        .select("id");
 
       if (error) {
-        console.error("Delete error:", error.message);
-        alert("Failed to delete item: " + error.message);
+        console.error("Supabase delete error:", error);
+        alert("Delete failed: " + error.message);
         return;
       }
 
+      // Check whether a row was actually deleted
       if (!data || data.length === 0) {
         alert(
-          "Item could not be deleted. Please check your permissions."
+          "Item was not deleted. Check your Supabase DELETE policy and user_id."
         );
         return;
       }
 
-      // Remove deleted item from dashboard
-      setItems((prevItems) =>
-        prevItems.filter((item) => item.id !== id)
+      // Remove item from React dashboard
+      setItems((previousItems) =>
+        previousItems.filter((item) => item.id !== id)
       );
 
       alert("Item deleted successfully!");
+
     } catch (error) {
       console.error("Unexpected delete error:", error);
-      alert("Something went wrong while deleting the item.");
+      alert("Something went wrong: " + error.message);
+
     } finally {
       setDeletingId(null);
     }
@@ -119,6 +126,7 @@ function Dashboard() {
           padding: "40px",
         }}
       >
+        {/* Dashboard Header */}
         <div
           style={{
             display: "flex",
@@ -144,16 +152,19 @@ function Dashboard() {
           </button>
         </div>
 
+        {/* Loading */}
         {loading ? (
           <h2>Loading...</h2>
         ) : items.length === 0 ? (
           <h2>No Items Added Yet.</h2>
         ) : (
+
+          /* Item Cards */
           <div
             style={{
               display: "grid",
               gridTemplateColumns:
-                "repeat(auto-fill,minmax(320px,1fr))",
+                "repeat(auto-fill, minmax(320px, 1fr))",
               gap: "25px",
             }}
           >
@@ -167,6 +178,7 @@ function Dashboard() {
                   boxShadow: "0 5px 15px rgba(0,0,0,.08)",
                 }}
               >
+                {/* Item Image */}
                 {item.image_url && (
                   <img
                     src={item.image_url}
@@ -180,6 +192,8 @@ function Dashboard() {
                 )}
 
                 <div style={{ padding: "20px" }}>
+
+                  {/* Item Name */}
                   <h2
                     style={{
                       marginBottom: "12px",
@@ -216,6 +230,7 @@ function Dashboard() {
                       : "N/A"}
                   </p>
 
+                  {/* Edit and Delete Buttons */}
                   <div
                     style={{
                       display: "flex",
@@ -223,7 +238,8 @@ function Dashboard() {
                       marginTop: "20px",
                     }}
                   >
-                    {/* Edit Button */}
+
+                    {/* Edit */}
                     <button
                       onClick={() =>
                         navigate(`/edit/${item.id}`)
@@ -241,7 +257,7 @@ function Dashboard() {
                       Edit
                     </button>
 
-                    {/* Delete Button */}
+                    {/* Delete */}
                     <button
                       onClick={() => deleteItem(item.id)}
                       disabled={deletingId === item.id}
@@ -251,18 +267,19 @@ function Dashboard() {
                         border: "none",
                         padding: "10px 18px",
                         borderRadius: "8px",
-                        cursor:
-                          deletingId === item.id
-                            ? "not-allowed"
-                            : "pointer",
-                        opacity:
-                          deletingId === item.id ? 0.6 : 1,
+                        cursor: deletingId === item.id
+                          ? "not-allowed"
+                          : "pointer",
+                        opacity: deletingId === item.id
+                          ? 0.6
+                          : 1,
                       }}
                     >
                       {deletingId === item.id
                         ? "Deleting..."
                         : "Delete"}
                     </button>
+
                   </div>
                 </div>
               </div>
