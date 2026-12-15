@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { supabase } from "../supabaseClient";
 import { useNavigate } from "react-router-dom";
@@ -10,47 +11,101 @@ function Dashboard() {
 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState(null);
 
   useEffect(() => {
     loadItems();
   }, []);
 
+  // Load items belonging to the logged-in user
   async function loadItems() {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    try {
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
 
-    if (!user) {
-      navigate("/login");
-      return;
+      if (userError || !user) {
+        navigate("/login");
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("item")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.error("Error fetching items:", error.message);
+        alert("Failed to load items.");
+      } else {
+        setItems(data || []);
+      }
+    } catch (error) {
+      console.error("Unexpected error:", error);
+      alert("Something went wrong while loading items.");
+    } finally {
+      setLoading(false);
     }
-
-    // Fetch items belonging to the user
-    const { data, error } = await supabase
-      .from("item")
-      .select("*")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error("Error fetching items:", error.message);
-    } else {
-      setItems(data);
-    }
-
-    setLoading(false);
   }
 
+  // Delete item function
   async function deleteItem(id) {
     const confirmDelete = window.confirm(
-      "Are you sure you want to delete this item?"
+      "Are you sure you want to delete this item? This action cannot be undone."
     );
 
     if (!confirmDelete) return;
 
-    await supabase.from("item").delete().eq("id", id);
+    try {
+      setDeletingId(id);
 
-    loadItems();
+      // Get logged-in user
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError || !user) {
+        alert("Please login first.");
+        navigate("/login");
+        return;
+      }
+
+      // Delete only the selected user's item
+      const { data, error } = await supabase
+        .from("item")
+        .delete()
+        .eq("id", id)
+        .eq("user_id", user.id)
+        .select();
+
+      if (error) {
+        console.error("Delete error:", error.message);
+        alert("Failed to delete item: " + error.message);
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        alert(
+          "Item could not be deleted. Please check your permissions."
+        );
+        return;
+      }
+
+      // Remove deleted item from dashboard
+      setItems((prevItems) =>
+        prevItems.filter((item) => item.id !== id)
+      );
+
+      alert("Item deleted successfully!");
+    } catch (error) {
+      console.error("Unexpected delete error:", error);
+      alert("Something went wrong while deleting the item.");
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   return (
@@ -155,7 +210,9 @@ function Dashboard() {
                   <p>
                     <strong>Added:</strong>{" "}
                     {item.created_at
-                      ? new Date(item.created_at).toLocaleDateString()
+                      ? new Date(
+                          item.created_at
+                        ).toLocaleDateString()
                       : "N/A"}
                   </p>
 
@@ -166,10 +223,12 @@ function Dashboard() {
                       marginTop: "20px",
                     }}
                   >
+                    {/* Edit Button */}
                     <button
                       onClick={() =>
                         navigate(`/edit/${item.id}`)
                       }
+                      disabled={deletingId === item.id}
                       style={{
                         background: "#16a34a",
                         color: "white",
@@ -182,18 +241,27 @@ function Dashboard() {
                       Edit
                     </button>
 
+                    {/* Delete Button */}
                     <button
                       onClick={() => deleteItem(item.id)}
+                      disabled={deletingId === item.id}
                       style={{
                         background: "#dc2626",
                         color: "white",
                         border: "none",
                         padding: "10px 18px",
                         borderRadius: "8px",
-                        cursor: "pointer",
+                        cursor:
+                          deletingId === item.id
+                            ? "not-allowed"
+                            : "pointer",
+                        opacity:
+                          deletingId === item.id ? 0.6 : 1,
                       }}
                     >
-                      Delete
+                      {deletingId === item.id
+                        ? "Deleting..."
+                        : "Delete"}
                     </button>
                   </div>
                 </div>
